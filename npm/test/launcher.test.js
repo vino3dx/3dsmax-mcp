@@ -6,7 +6,10 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..", "..");
 const launcher = path.join(root, "npm", "bin", "3dsmax-mcp.js");
+const packageJson = require("../package.json");
 const pythonPath = path.join(root, "src", "python");
+
+assert.strictEqual(packageJson.name, "vino-3dsmax-mcp");
 
 function run(args, extraEnv = {}, input = undefined) {
   return spawnSync(process.execPath, [launcher, ...args], {
@@ -18,6 +21,9 @@ function run(args, extraEnv = {}, input = undefined) {
 }
 
 assert.doesNotThrow(() => execFileSync(process.execPath, ["--check", launcher]));
+const launcherSource = require("node:fs").readFileSync(launcher, "utf8");
+assert.match(launcherSource, /vino3dx-3dsmax-mcp/);
+assert.doesNotMatch(launcherSource, /1\.6\.8|cl0nazepamm/);
 
 const help = run(["--help"]);
 assert.strictEqual(help.status, 0);
