@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.3] - 2026-11-30
+
+### Fixed
+
+- Fixed a MAXScript syntax error in `mcpH_distribute_along_spline` by using
+  explicit `then` blocks for the surface-placement and offset branches. This
+  allows `mcp_objects.ms` to parse and its Objects handlers to register.
+- Synchronized the Python package, Python runtime, and npm launcher versions
+  to `0.1.3`.
+
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
