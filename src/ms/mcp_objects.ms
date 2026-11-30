@@ -1695,10 +1695,14 @@ fn mcpH_distribute_along_spline params =
                 obj.scale = [sc, sc, sc]
             )
             obj.position = pt
-            if surfaceNode != undefined do
+            if surfaceNode != undefined then
+            (
                 mcpDropNodeToSurface obj surfaceNode 0.0 offset false false
-            else if offset != 0.0 do
+            )
+            else if offset != 0.0 then
+            (
                 obj.position = [pt.x, pt.y, pt.z + offset]
+            )
 
             if not (isValidNode obj) do mcpFail "err.bad_value" a1:"instance invalid after placement"
             append created obj.name
