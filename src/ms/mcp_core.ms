@@ -1573,6 +1573,8 @@ fn mcpDispatch method params =
     -- Resolved once, before the handler runs, so a handler that reloads a
     -- module mid-call cannot change which domains get reported.
     local domains = mcpDispatchDomains method
+    if (method == "execute_maxscript" or method == "execute_python") and (mcpBool params "readOnly" default:false) do
+        domains = #()
 
     if not wantUndo do
     (

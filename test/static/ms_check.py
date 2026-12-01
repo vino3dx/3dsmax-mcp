@@ -255,6 +255,26 @@ def main(argv):
     else:
         print("  none")
 
+    print("\n== 6. merge conflict markers & invalid `if ... do ... else` ==")
+    syntax_bad = []
+    conflict_re = re.compile(r"^(<<<<<<<|=======|>>>>>>>)", re.M)
+    for path in files:
+        text_ms = path.read_text(encoding="utf-8-sig")
+        for m in conflict_re.finditer(text_ms):
+            ln = text_ms.count("\n", 0, m.start()) + 1
+            syntax_bad.append(f"{path.name}:{ln}: git merge conflict marker {m.group(1)!r}")
+        code = strip_code(text_ms)[0]
+        lines = code.splitlines()
+        for idx in range(1, len(lines)):
+            if re.match(r"^\s*else\b", lines[idx]) and re.search(r"\bif\b.*\bdo\b", lines[idx - 1]) and not re.search(r"\bthen\b", lines[idx - 1]):
+                syntax_bad.append(f"{path.name}:{idx + 1}: `else` cannot follow `if ... do` (use `then`)")
+    if syntax_bad:
+        problems += len(syntax_bad)
+        for item in syntax_bad:
+            print("  FAIL " + item)
+    else:
+        print("  none")
+
     print("\n%d problem(s)" % problems)
     return 1 if problems else 0
 

@@ -287,7 +287,12 @@ autostart=1
 
 def install_bridge(installs: List[Dict[str, Any]], port: int, language: str) -> List[str]:
     touched: List[str] = []
+    expected_ms = {p.name.lower() for p in MAX_SRC.glob("*.ms") if p.is_file()}
     for item in installs:
+        if item["bridge_dir"].is_dir():
+            for existing in item["bridge_dir"].glob("mcp_*.ms"):
+                if existing.is_file() and existing.name.lower() not in expected_ms:
+                    existing.unlink()
         count = copy_tree(MAX_SRC, item["bridge_dir"], "*.ms")
         if count == 0:
             say("  ! no .ms modules found in {0}".format(MAX_SRC))

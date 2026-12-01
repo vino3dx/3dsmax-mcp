@@ -1305,8 +1305,8 @@ fn mcpH_constraint_remove params =
     -- the installed class back: a locked track keeps its constraint, and the
     -- reply used to say the removal happened anyway.
     local want = "bezier_position"
-    if propName == "rotation" do want = "bezier_rotation"
-    else if propName == "scale" do want = "bezier_scale"
+    if propName == "rotation" then want = "bezier_rotation"
+    else if propName == "scale" then want = "bezier_scale"
     else if propName != "position" do want = "bezier_float"
     local applied = #()
     local failures = #()

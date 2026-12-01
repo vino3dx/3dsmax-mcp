@@ -1007,7 +1007,22 @@ class MaxMcpServer:
             if key not in ("action", "params") and key not in sub_args:
                 sub_args[key] = value
 
-        return self._execute_tool(str(action), sub_args)
+        sub_run = self._execute_tool(str(action), sub_args)
+        if sub_run.get("validation_error"):
+            sub_entry = self.catalog.get(str(action))
+            if sub_entry is not None:
+                sub_props = sub_entry.schema.get("properties", {})
+                sub_req = sub_entry.schema.get("required", [])
+                opt_keys = [k for k in sub_props.keys() if k not in sub_req]
+                sub_run["validation_error"] = (
+                    "{0} [action '{1}' required={2}, optional={3}]".format(
+                        sub_run["validation_error"],
+                        action,
+                        sub_req,
+                        opt_keys,
+                    )
+                )
+        return sub_run
 
     def _local_tools(self) -> Dict[str, Any]:
         handlers: Dict[str, Any] = {
@@ -1316,6 +1331,22 @@ class MaxMcpServer:
             return "Retry after checking Max; increase MAXMCP_TIMEOUT for long operations."
         if exc.kind == "protocol_error":
             return "Check bridge/server version alignment and reload the bridge module."
+
+        msg = str(exc)
+        if "在顶层级没有局部声明" in msg or "No local declarations at top level" in msg:
+            return "Wrap the MAXScript snippet in parentheses (...) so local variables have a valid block scope."
+        if ("$Target:" in msg or "Targetobject" in msg) and ("未知属性" in msg or "Unknown property" in msg):
+            return "Filter out target nodes (classof c != Targetobject) before reading camera/light properties like .fov."
+        if "LayerManager" in msg or "LayerProperties" in msg:
+            return "Use LayerManager.count and (LayerManager.getLayer i).name, or call the dedicated list_layers tool."
+        if "阵列索引必须正数" in msg or "array index must be positive" in msg.lower():
+            return "MAXScript arrays are 1-based and have no native dictionary/map; do not index arrays with #Symbol."
+        if "参数计数错误: scale" in msg or "Argument count error: scale" in msg:
+            return "MAXScript scale takes 2 arguments: scale node [sx, sy, sz]."
+        if "访问尝试被删除" in msg or "Attempt to access deleted" in msg:
+            return "Copy scene collections (objects as array) before deleting, and guard with isValidNode obj."
+        if "调用需要函数或类，得到的是: undefined" in msg or "Call needs function or class, got: undefined" in msg:
+            return "Verify the function name spelling and confirm the external .ms file loaded cleanly with fileIn."
         return "Correct the reported Max-side problem, then retry; verify scene state before continuing."
 
     def _recover_written_file(self, entry: Tool, arguments: Dict[str, Any]) -> Optional[Dict[str, Any]]:

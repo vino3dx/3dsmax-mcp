@@ -141,18 +141,26 @@ TOOLS.append(tool(
 
 TOOLS.append(tool(
     "execute_maxscript", "system",
-    "直接执行一段 MAXScript 代码并把结果返回。"
-    "这是万能逃生舱：当没有现成工具时用它访问任意 Max 功能。"
-    "设置 asOneUndo=true 可让整段代码成为一步撤销。",
-    "Execute a MAXScript snippet and return its result. This is the universal escape hatch: "
-    "use it to reach any Max feature that has no dedicated tool. "
-    "Set asOneUndo=true to make the whole snippet a single undo step.",
+    "直接执行一段 MAXScript 代码并把结果和 format/print 输出（output 字段）返回。"
+    "这是万能逃生舱：当没有现成工具时用它访问任意 Max 功能。设置 asOneUndo=true 可成一步撤销；"
+    "纯查询可设 readOnly=true 以免刷新全部上下文缓存。"
+    "注意 MAXScript 规范：1-based 数组且无原生字典（勿用 #Symbol 当下标）；"
+    "遍历 cameras 需过滤 classof c != Targetobject；图层请用 LayerManager.count / getLayer i；"
+    "scale node [x,y,z] 仅 2 参数；删除节点前先复制数组并用 isValidNode 检查。",
+    "Execute a MAXScript snippet and return its result plus captured format/print output. "
+    "Universal escape hatch when no dedicated tool exists. Set asOneUndo=true for one undo step, "
+    "and readOnly=true for pure queries so scene context caches stay warm. "
+    "MAXScript notes: arrays are 1-based with no native dict (do not index with #Symbol); "
+    "filter classof c != Targetobject when iterating cameras; use LayerManager.count / getLayer i; "
+    "scale node [x,y,z] takes 2 args; copy arrays and check isValidNode before deleting nodes.",
     props={
         "code": s("要执行的 MAXScript 代码。", "MAXScript code to execute.",
                   examples=["select $Box001", "(objects as array).count"]),
         "asOneUndo": b("是否把整段代码包成一步撤销（默认否）。",
                        "Wrap the whole snippet in one undo step (default false)."),
         "label": s("撤销步骤名称。", "Undo step label."),
+        "readOnly": b("纯查询脚本可设为 true，避免使全部场景上下文缓存失效（默认 false）。",
+                      "Set true for pure read-only queries so scene context caches are not invalidated (default false)."),
     },
     required=["code"],
     bridge="execute_maxscript",
@@ -166,7 +174,11 @@ TOOLS.append(tool(
     "Execute code in the Python interpreter embedded in 3ds Max (if that release ships one). "
     "Note: 3ds Max 2020 ships Python 2.7 only, 2021 and later ship Python 3. "
     "Check the version if your script needs pymxs.",
-    props={"code": s("要执行的 Python 代码。", "Python code to execute.")},
+    props={
+        "code": s("要执行的 Python 代码。", "Python code to execute."),
+        "readOnly": b("纯查询脚本可设为 true，避免使全部场景上下文缓存失效（默认 false）。",
+                      "Set true for pure read-only queries so scene context caches are not invalidated (default false)."),
+    },
     required=["code"],
 ))
 

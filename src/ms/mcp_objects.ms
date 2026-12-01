@@ -1336,7 +1336,6 @@ fn mcpH_count_objects params =
 
 /*------------------------------------------------------------------ booleans*/
 
-<<<<<<< Updated upstream
 /* Operation codes are the 0-based radio-button states of the ProBoolean UI:
    0 union, 1 intersection, 2 subtraction, 3 merge.  (The previous code mapped
    subtract/intersect to 1/2, which silently ran the wrong operation.) */

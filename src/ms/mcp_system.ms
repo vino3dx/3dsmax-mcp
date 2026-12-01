@@ -230,28 +230,86 @@ fn mcpResultToJson value =
     try ( return (value as string) ) catch ( return undefined )
 )
 
+fn mcpWrapMaxscriptScope code =
+(
+    local trimmed = trimLeft (trimRight code)
+    if trimmed == "" do return code
+    local n = trimmed.count
+    local firstCh = substring trimmed 1 1
+    local lastCh = substring trimmed n 1
+    if firstCh == "(" and lastCh == ")" do return code
+
+    local lower = toLower trimmed
+    local startsDef = (matchPattern lower pattern:"fn *") or (matchPattern lower pattern:"mapped *") or (matchPattern lower pattern:"struct *") or (matchPattern lower pattern:"rollout *") or (matchPattern lower pattern:"utility *") or (matchPattern lower pattern:"macroscript *") or (matchPattern lower pattern:"plugin *")
+    if startsDef do return code
+
+    local hasLocal = (findString lower "local ") != undefined or (findString lower "local\t") != undefined
+    if not hasLocal do return code
+
+    "(\n" + code + "\n)"
+)
+
 fn mcpH_execute_maxscript params =
 (
     local code = mcpStr params "code"
     if code == "" do code = mcpStr params "command"
     if code == "" do mcpFail "err.missing_param" a1:"code"
     local useUndo = mcpBool params "asOneUndo" default:false
+    local readOnly = mcpBool params "readOnly" default:false
     local label = mcpStr params "label" default:"MAXScript"
 
     local began = false
-    if useUndo do began = mcpHoldBegin()
+    if useUndo and not readOnly do began = mcpHoldBegin()
 
+    local tmpDir = (try ( getDir #temp ) catch ( "C:/Temp" )) + "\\3dsmax-mcp"
+    try ( makeDir tmpDir all:true ) catch ( tmpDir = "C:/Temp/3dsmax-mcp" )
+    local logPath = tmpDir + "\\mcp_ms_out.txt"
+    local io = dotNetClass "System.IO.File"
+    local logOpened = false
+    try ( io.Delete logPath ) catch ( logOpened = false )
+    try
+    (
+        openLog logPath mode:"w" outputOnly:true
+        logOpened = true
+    )
+    catch ( logOpened = false )
+
+    local execCode = mcpWrapMaxscriptScope code
     local raw = undefined
     local failure = undefined
-    try ( raw = execute code )
+    try ( raw = execute execCode )
     catch ( failure = getCurrentException() )
+
+    local outText = ""
+    if logOpened do
+    (
+        try ( flushLog() ) catch ( logOpened = false )
+        try ( closeLog() ) catch ( logOpened = false )
+        try
+        (
+            if io.Exists logPath do
+                outText = io.ReadAllText logPath (dotNetClass "System.Text.Encoding").UTF8
+        )
+        catch ( outText = "" )
+        try ( io.Delete logPath ) catch ( logOpened = false )
+    )
+    if outText.count > 32768 do
+        outText = (substring outText 1 32768) + "\n...(truncated)"
 
     if began do
     (
         if failure == undefined then mcpHoldAccept (mcpMsg "msg.undo_label" a1:label)
         else mcpHoldCancel()
     )
-    if failure != undefined do throw failure
+    if failure != undefined do
+    (
+        if outText != "" then
+        (
+            local tail = if outText.count > 2000 then (substring outText (outText.count - 1999) 2000) else outText
+            throw ((failure as string) + "\n[output]\n" + tail)
+        )
+        else throw failure
+    )
 
     local p = #()
     -- The script threw above if it failed, so reaching here means it ran to the
@@ -260,6 +318,7 @@ fn mcpH_execute_maxscript params =
     mcpPair p "success" true
     mcpPair p "result" (mcpResultToJson raw)
     mcpPair p "resultText" (try ( raw as string ) catch ( "" ))
+    if outText != "" do mcpPair p "output" outText
     mcpPair p "message" (mcpMsg "msg.ok")
     mcpObj p
 )
@@ -299,23 +358,37 @@ fn mcpH_execute_python params =
     try ( io.WriteAllText codePath code (dotNetClass "System.Text.Encoding").UTF8 )
     catch ( mcpFail "err.bad_value" a1:"code" )
 
-    local drvText = "import io, sys, traceback\n"
+    local drvText = "import io, platform, sys, traceback\n"
     drvText += "cp = r\"" + (substituteString codePath "\\" "/") + "\"\n"
     drvText += "op = r\"" + (substituteString outPath "\\" "/") + "\"\n"
-    drvText += "buf = io.StringIO()\n"
-    drvText += "old = sys.stdout\n"
+    drvText += "class _Buf(object):\n"
+    drvText += "    def __init__(self): self.parts = []\n"
+    drvText += "    def write(self, s):\n"
+    drvText += "        if isinstance(s, bytes) and sys.version_info[0] < 3:\n"
+    drvText += "            try: s = s.decode('utf-8')\n"
+    drvText += "            except Exception: s = s.decode('gbk', 'replace')\n"
+    drvText += "        elif not isinstance(s, type(u'')):\n"
+    drvText += "            s = u'%s' % (s,)\n"
+    drvText += "        self.parts.append(s)\n"
+    drvText += "    def flush(self): pass\n"
+    drvText += "    def getvalue(self): return u''.join(self.parts)\n"
+    drvText += "buf = _Buf()\n"
+    drvText += "old_out, old_err = sys.stdout, sys.stderr\n"
     drvText += "sys.stdout = buf\n"
-    drvText += "status = 'OK'\n"
+    drvText += "sys.stderr = buf\n"
+    drvText += "status = u'OK'\n"
+    drvText += "ver = u'%s / %s' % (sys.version.split()[0], platform.python_implementation())\n"
     drvText += "try:\n"
     drvText += "    src = io.open(cp, 'r', encoding='utf-8-sig').read()\n"
     drvText += "    exec(compile(src, cp, 'exec'), {'__name__': '__main__'})\n"
     drvText += "except Exception:\n"
-    drvText += "    status = 'ERR'\n"
+    drvText += "    status = u'ERR'\n"
     drvText += "    buf.write(traceback.format_exc())\n"
     drvText += "finally:\n"
-    drvText += "    sys.stdout = old\n"
+    drvText += "    sys.stdout = old_out\n"
+    drvText += "    sys.stderr = old_err\n"
     drvText += "f = io.open(op, 'w', encoding='utf-8')\n"
-    drvText += "f.write(status + '\\n' + buf.getvalue())\n"
+    drvText += "f.write(status + u'\\n' + ver + u'\\n' + buf.getvalue())\n"
     drvText += "f.close()\n"
     try ( io.WriteAllText drvPath drvText (dotNetClass "System.Text.Encoding").UTF8 )
     catch ( mcpFail "err.bad_value" a1:"driver" )
@@ -335,17 +408,26 @@ fn mcpH_execute_python params =
     local nl = findString text "\n"
     if nl != undefined do
     (
-        status = substring text 1 (nl - 1)
-        body = substring text (nl + 1) -1
+        status = trimRight (substring text 1 (nl - 1))
+        local rest = substring text (nl + 1) -1
+        local nl2 = findString rest "\n"
+        if nl2 != undefined then
+        (
+            pyVersion = trimRight (substring rest 1 (nl2 - 1))
+            body = substring rest (nl2 + 1) -1
+        )
+        else body = rest
     )
 
     local p = #()
+    local readOnly = mcpBool params "readOnly" default:false
     mcpPair p "available" true
     mcpPair p "pythonVersion" (pyVersion as string)
     mcpPair p "ok" (status != "ERR")
     mcpPair p "output" body
     mcpPair p "result" (mcpResultToJson status)
     mcpPair p "resultText" body
+    if readOnly do mcpPair p "readOnly" true
     mcpPair p "message" (mcpMsg "msg.ok")
     mcpObj p
 )
