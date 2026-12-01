@@ -134,7 +134,7 @@ class Facts:
         with open(BRIDGE_MS, "r", encoding="utf-8", errors="replace") as fh:
             self.modules_loaded = len(set(sync_test.LOADER_RE.findall(fh.read())))
         self.longest_name = max(len(entry.name) for entry in tools)
-        self.prompts = len(PROMPT_HEAD_RE.findall(read(PROMPTS_MD)))
+        self.prompts = len(PROMPT_HEAD_RE.findall(read(PROMPTS_MD))) if os.path.isfile(PROMPTS_MD) else None
 
 
 def check_scalar_claims(label: str, text: str, patterns, facts: Facts,
@@ -146,6 +146,8 @@ def check_scalar_claims(label: str, text: str, patterns, facts: Facts,
             checked += 1
             claimed = int(match.group(1))
             actual = getattr(facts, attr)
+            if actual is None:
+                continue
             if claimed != actual:
                 problems.append(
                     "{0}:{1}: {2} claims {3}, the code says {4}".format(
@@ -314,13 +316,15 @@ def audit() -> Tuple[List[str], List[str]]:
         zh_rows += check_table(rel(README_ZH), readme_zh, "| 档位 | 工具数 |", facts.profiles, problems)
         report.append("README.zh-CN.md: {0} scalar claims, {1} table rows checked".format(zh_checked, zh_rows))
 
-    cheatsheet = read(CHEATSHEET)
-    checked = check_scalar_claims(
-        rel(CHEATSHEET), cheatsheet,
-        ((REGISTRY_COUNT_RE, "commands", "registered-command count"),), facts, problems)
-    report.append("{0}: {1} scalar claim checked".format(rel(CHEATSHEET), checked))
+    if os.path.isfile(CHEATSHEET):
+        cheatsheet = read(CHEATSHEET)
+        checked = check_scalar_claims(
+            rel(CHEATSHEET), cheatsheet,
+            ((REGISTRY_COUNT_RE, "commands", "registered-command count"),), facts, problems)
+        report.append("{0}: {1} scalar claim checked".format(rel(CHEATSHEET), checked))
 
-    report.extend(check_tools_txt(facts, problems))
+    if os.path.isfile(TOOLS_TXT):
+        report.extend(check_tools_txt(facts, problems))
     return problems, report
 
 

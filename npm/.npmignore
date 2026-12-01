@@ -1,8 +1,0 @@
-*.log
-.env
-test/
-docs/
-src/
-scripts/
-backup/
-.workbuddy/

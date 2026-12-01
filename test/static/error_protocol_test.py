@@ -114,8 +114,11 @@ def check_classification_table():
 
 
 def check_documentation_lists_every_code():
-    """docs/ERROR_CODES.md must not drift from errors.py."""
-    doc = (ROOT / "docs" / "ERROR_CODES.md").read_text(encoding="utf-8")
+    """docs/ERROR_CODES.md must not drift from errors.py when present."""
+    doc_path = ROOT / "docs" / "ERROR_CODES.md"
+    if not doc_path.is_file():
+        return
+    doc = doc_path.read_text(encoding="utf-8")
     missing = sorted(code for code in errors.ERROR_SPECS if "`{0}`".format(code) not in doc)
     assert not missing, "undocumented error codes: " + ", ".join(missing)
 

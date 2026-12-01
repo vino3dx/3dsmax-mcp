@@ -67,11 +67,6 @@ jobs:
           python -m pip install --upgrade build
           python -m build
 
-      - name: Validate npm launcher
-        run: |
-          node --check npm/bin/3dsmax-mcp.js
-          cd npm
-          npm test
 
       - name: Resolve version, tag and title
         id: meta
@@ -106,11 +101,10 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          # 发布版本的唯一来源：pyproject.toml / maxmcp.config.VERSION / npm/package.json，三者必须与标签一致
+          # 发布版本的唯一来源：pyproject.toml / maxmcp.config.VERSION，两者必须与标签一致
           PYPROJECT_VERSION="$(grep -m1 -E '^version[[:space:]]*=' pyproject.toml | sed -E 's/.*"([^"]+)".*/\1/')"
           CONFIG_VERSION="$(grep -m1 -E '^VERSION[[:space:]]*=' src/python/maxmcp/config.py | sed -E 's/.*"([^"]+)".*/\1/')"
-          NPM_VERSION="$(node -p "require('./npm/package.json').version")"
-          echo "标签版本=${VERSION} pyproject=${PYPROJECT_VERSION} config.VERSION=${CONFIG_VERSION} npm=${NPM_VERSION}"
+          echo "标签版本=${VERSION} pyproject=${PYPROJECT_VERSION} config.VERSION=${CONFIG_VERSION}"
           FAIL=0
           if [ "${PYPROJECT_VERSION}" != "${VERSION}" ]; then
             echo "::error::pyproject.toml 版本 ${PYPROJECT_VERSION} 与标签版本 ${VERSION} 不一致"
@@ -118,10 +112,6 @@ jobs:
           fi
           if [ "${CONFIG_VERSION}" != "${VERSION}" ]; then
             echo "::error::src/python/maxmcp/config.py VERSION ${CONFIG_VERSION} 与标签版本 ${VERSION} 不一致"
-            FAIL=1
-          fi
-          if [ "${NPM_VERSION}" != "${VERSION}" ]; then
-            echo "::error::npm/package.json version ${NPM_VERSION} 与标签版本 ${VERSION} 不一致"
             FAIL=1
           fi
           exit "${FAIL}"
@@ -224,30 +214,6 @@ jobs:
           gh release create "${TAG}" "${ARCHIVE}" "${ARGS[@]}"
           echo "已创建 Release：${TITLE}"
 
-      - name: Sync README and publish to npm
-        if: inputs.draft != true
-        shell: bash
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-          PRERELEASE: ${{ inputs.prerelease }}
-        run: |
-          set -euo pipefail
-          cp README.md npm/README.md
-          cp LICENSE npm/LICENSE
-          npm install -g npm@latest
-          PKG_NAME="$(node -p "require('./npm/package.json').name")"
-          if npm view "${PKG_NAME}@${VERSION}" version >/dev/null 2>&1; then
-            echo "::notice::npm 包 ${PKG_NAME}@${VERSION} 已存在，跳过发布"
-            exit 0
-          fi
-          cd npm
-          PUBLISH_ARGS=(--access public --provenance)
-          if [ "${PRERELEASE}" = "true" ]; then
-            PUBLISH_ARGS+=(--tag next)
-          fi
-          npm publish "${PUBLISH_ARGS[@]}"
-          echo "已发布到 npm：${PKG_NAME}@${VERSION}"
-
       - name: Summary
         if: steps.check.outputs.exists == 'false'
         shell: bash
@@ -257,7 +223,6 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          PKG_NAME="$(node -p "require('./npm/package.json').name")"
           {
             echo "## 发布完成"
             echo ""
@@ -265,7 +230,6 @@ jobs:
             echo "|---|---|"
             echo "| 标签 | \`${TAG}\` |"
             echo "| Release 标题 | ${TITLE} |"
-            echo "| npm 包 | \`${PKG_NAME}@${VERSION}\` |"
             echo "| 提交 | \`${GITHUB_SHA}\` |"
             echo "| 页面 | ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${TAG} |"
           } >> "${GITHUB_STEP_SUMMARY}"
