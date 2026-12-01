@@ -80,11 +80,11 @@ class MockBridge(threading.Thread):
         self._sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._sock.bind(("127.0.0.1", port))
         self._sock.listen(4)
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
 
     def run(self) -> None:
         self._sock.settimeout(0.4)
-        while not self._stop.is_set():
+        while not self._stop_event.is_set():
             try:
                 conn, _ = self._sock.accept()
             except socket.timeout:
@@ -97,7 +97,7 @@ class MockBridge(threading.Thread):
         conn.settimeout(5.0)
         buf = b""
         try:
-            while not self._stop.is_set():
+            while not self._stop_event.is_set():
                 try:
                     chunk = conn.recv(65536)
                 except socket.timeout:
@@ -161,7 +161,7 @@ class MockBridge(threading.Thread):
         return {"id": request_id, "ok": True, "result": result}
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
         try:
             self._sock.close()
         except OSError:
