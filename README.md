@@ -1,6 +1,6 @@
 # 3dsmax-mcp
 
-![3dsmax-mcp](https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/old/3dsmax-mcp.jpg)
+![3dsmax-mcp](https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/main/src/cover.png)
 
 **Let AI agents work directly with Autodesk 3ds Max — modeling, materials, rigging, animation, rendering, baking, and asset export.**
 
