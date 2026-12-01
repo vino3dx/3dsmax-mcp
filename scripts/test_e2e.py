@@ -166,6 +166,8 @@ class MockBridge(threading.Thread):
             self._sock.close()
         except OSError:
             pass
+        if self.is_alive():
+            self.join(timeout=1.5)
 
 
 TMP_ROOT = os.path.join(ROOT, ".tmp-e2e")
@@ -561,11 +563,12 @@ def check_language_auto(failures: List[str]) -> None:
         ("en", "ENU", "English"),
         ("zh", "CHS", "中文"),
     )
-    for bridge_language, max_code, expected in cases:
-        bridge = MockBridge(AUTO_PORT, language=bridge_language, max_language=max_code)
+    for idx, (bridge_language, max_code, expected) in enumerate(cases):
+        port = AUTO_PORT + idx
+        bridge = MockBridge(port, language=bridge_language, max_language=max_code)
         bridge.start()
         time.sleep(0.3)
-        client = McpClient(AUTO_PORT, language="auto", home="auto-" + max_code.lower())
+        client = McpClient(port, language="auto", home="auto-" + max_code.lower())
         try:
             reply = client.request("initialize", {
                 "protocolVersion": "2025-06-18", "capabilities": {},
