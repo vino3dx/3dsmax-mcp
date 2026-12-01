@@ -15,7 +15,8 @@
 global mcpH_create_primitive, mcpH_create_spline, mcpH_create_line
 global mcpH_spline_get_points, mcpH_spline_set_points
 global mcpH_transform_object, mcpH_align_objects, mcpH_mirror_object, mcpH_set_pivot
-global mcpH_reset_transform, mcpH_snap_objects_to_grid, mcpH_scatter_objects
+global mcpH_reset_transform, mcpH_reset_xform, mcpH_get_coord_sys, mcpH_set_coord_sys
+global mcpH_snap_objects_to_grid, mcpH_scatter_objects
 global mcpH_parent_objects, mcpH_unparent_objects, mcpH_get_hierarchy, mcpObjHierarchyNode
 global mcpH_group_objects, mcpH_ungroup_objects, mcpH_open_group, mcpH_close_group
 global mcpH_list_objects, mcpH_find_objects, mcpH_get_object_info, mcpH_get_selection
@@ -342,56 +343,91 @@ fn mcpH_spline_set_points params =
 fn mcpH_transform_object params =
 (
     local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
-    local op = mcpStr params "operation" default:"move"
-    local space = mcpStr params "space" default:"world"
-    local mode = mcpStr params "mode" default:"relative"
+    local op = toLower (mcpStr params "operation" default:"move")
+    local space = toLower (mcpStr params "space" default:"world")
+    local mode = toLower (mcpStr params "mode" default:"relative")
     local val = mcpPoint3From (mcpGet params "value") default:[0,0,0]
+    local rt = toLower (mcpStr params "rotationType" default:"euler")
+    local ax = mcpPoint3From (mcpGet params "axis") default:[0,0,1]
+    local ang = mcpNum params "angle" default:0.0
+    if (length ax) < 1e-6 do ax = [0,0,1]
 
+    local applied = #()
+    local failures = #()
     for n in nodes do
     (
-        if op == "move" then
+        local nm = "?"
+        try ( nm = n.name ) catch ( nm = "?" )
+        local ok = true
+        local err = ""
+        try
         (
-            try
+            if op == "move" then
             (
-                if mode == "absolute" then n.position = val
-                else n.position = n.position + val
-            )
-            catch()
-        )
-        else if op == "scale" then
-        (
-            try
-            (
-                if mode == "absolute" then n.scale = val
-                else n.scale = [n.scale.x * val.x, n.scale.y * val.y, n.scale.z * val.z]
-            )
-            catch()
-        )
-        else if op == "rotate" then
-        (
-            try
-            (
-                local rt = mcpStr params "rotationType" default:"euler"
-                local q = undefined
-                if rt == "axisangle" then
+                if mode == "absolute" then
                 (
-                    local ax = mcpPoint3From (mcpGet params "axis") default:[0,0,1]
-                    if (length ax) < 1e-6 do ax = [0,0,1]
-                    local ang = mcpNum params "angle" default:0
-                    q = quat (degToRad ang) (normalize ax)
+                    if space == "local" then ( in coordsys local n.pos = val )
+                    else if space == "parent" then ( in coordsys parent n.pos = val )
+                    else if space == "screen" then ( in coordsys screen n.pos = val )
+                    else n.position = val
                 )
                 else
                 (
-                    q = (eulerAngles val.x val.y val.z) as quat
+                    if space == "local" then ( in coordsys local move n val )
+                    else if space == "parent" then ( in coordsys parent move n val )
+                    else if space == "screen" then ( in coordsys screen move n val )
+                    else ( in coordsys world move n val )
                 )
-                if mode == "absolute" then n.rotation = q
-                else n.rotation = (n.rotation as quat) * q
             )
-            catch()
+            else if op == "scale" then
+            (
+                if mode == "absolute" then
+                (
+                    if space == "local" then ( in coordsys local n.scale = val )
+                    else if space == "parent" then ( in coordsys parent n.scale = val )
+                    else n.scale = val
+                )
+                else
+                (
+                    if space == "local" then ( in coordsys local scale n val )
+                    else if space == "parent" then ( in coordsys parent scale n val )
+                    else ( in coordsys world scale n val )
+                )
+            )
+            else if op == "rotate" then
+            (
+                local q = undefined
+                if rt == "axisangle" then
+                    q = quat (degToRad ang) (normalize ax)
+                else
+                    q = (eulerAngles val.x val.y val.z) as quat
+                if mode == "absolute" then
+                (
+                    if space == "local" then ( in coordsys local n.rotation = q )
+                    else if space == "parent" then ( in coordsys parent n.rotation = q )
+                    else n.rotation = q
+                )
+                else
+                (
+                    if space == "local" then ( in coordsys local rotate n q )
+                    else if space == "parent" then ( in coordsys parent rotate n q )
+                    else if space == "screen" then ( in coordsys screen rotate n q )
+                    else ( in coordsys world rotate n q )
+                )
+            )
+            else mcpFail "err.bad_value" a1:("operation=" + op)
         )
+        catch ( ok = false; err = (getCurrentException() as string) )
+        if ok then append applied nm
+        else append failures (nm + ": " + err)
     )
     mcpRedraw()
     local p = #()
+    mcpPair p "operation" op
+    mcpPair p "space" space
+    mcpPair p "mode" mode
+    mcpPair p "applied" applied
+    mcpPair p "failures" failures
     mcpPair p "message" (mcpMsg "msg.ok")
     mcpObj p
 )
@@ -508,7 +544,7 @@ fn mcpH_mirror_object params =
 fn mcpH_set_pivot params =
 (
     local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
-    local mode = mcpStr params "mode" default:"place"
+    local mode = toLower (mcpStr params "mode" default:"place")
     local pos = mcpPoint3From (mcpGet params "position") default:[0,0,0]
     local applied = #()
     local failures = #()
@@ -517,21 +553,119 @@ fn mcpH_set_pivot params =
         local nm = "?"
         try ( nm = n.name ) catch ( nm = "?" )
         local ok = true
+        local err = ""
         try
         (
             if mode == "center" then centerPivot n
             else if mode == "origin" then n.pivot = [0,0,0]
+            else if mode == "bottom_center" then
+            (
+                local c = n.center
+                n.pivot = [c.x, c.y, n.min.z]
+            )
+            else if mode == "top_center" then
+            (
+                local c = n.center
+                n.pivot = [c.x, c.y, n.max.z]
+            )
+            else if mode == "reset" then ResetPivot n
+            else if mode == "world_align" then WorldAlignPivot n
             else n.pivot = pos
         )
-        catch ( ok = false )
-        if ok then append applied nm else append failures nm
+        catch ( ok = false; err = (getCurrentException() as string) )
+        if ok then append applied nm
+        else append failures (nm + ": " + err)
     )
     mcpRedraw()
     local p = #()
+    mcpPair p "mode" mode
     mcpPair p "applied" applied
     mcpPair p "failures" failures
     mcpPair p "message" (mcpMsg "msg.ok")
     mcpObj p
+)
+
+
+fn mcpH_reset_xform params =
+(
+    local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
+    local doCollapse = mcpBool params "collapse" default:true
+    local doResetPivot = mcpBool params "resetPivot" default:false
+    local applied = #()
+    local failures = #()
+    for n in nodes do
+    (
+        local nm = "?"
+        try ( nm = n.name ) catch ( nm = "?" )
+        local ok = true
+        local err = ""
+        try
+        (
+            if doResetPivot do ResetPivot n
+            ResetXForm n
+            if doCollapse do collapseStack n
+            local s = n.scale
+            if (abs (s.x - 1.0)) > 0.01 or (abs (s.y - 1.0)) > 0.01 or (abs (s.z - 1.0)) > 0.01 do
+                mcpFail "err.bad_value" a1:("scale after ResetXForm = " + (s as string))
+        )
+        catch ( ok = false; err = (getCurrentException() as string) )
+        if ok then append applied nm
+        else append failures (nm + ": " + err)
+    )
+    mcpRedraw()
+    local p = #()
+    mcpPair p "collapsed" doCollapse
+    mcpPair p "applied" applied
+    mcpPair p "failures" failures
+    mcpPair p "message" (mcpMsg "msg.ok")
+    mcpObj p
+)
+
+
+fn mcpH_get_coord_sys params =
+(
+    local cs = "world"
+    try ( cs = (getRefCoordSys()) as string ) catch ( cs = "world" )
+    local tc = "pivot"
+    try ( tc = (getCoordCenter()) as string ) catch ( tc = "pivot" )
+    local p = #()
+    mcpPair p "coordSys" cs
+    mcpPair p "center" tc
+    mcpPair p "message" (mcpMsg "msg.ok")
+    mcpObj p
+)
+
+
+fn mcpH_set_coord_sys params =
+(
+    local cs = toLower (mcpStr params "coordSys" default:"")
+    local tc = toLower (mcpStr params "center" default:"")
+    if cs != "" do
+    (
+        case cs of
+        (
+            "world":  toolMode.coordsys #world
+            "local":  toolMode.coordsys #local
+            "parent": toolMode.coordsys #parent
+            "view":   toolMode.coordsys #view
+            "screen": toolMode.coordsys #screen
+            "grid":   toolMode.coordsys #grid
+            "gimbal": toolMode.coordsys #gimbal
+            default:  mcpFail "err.bad_value" a1:("coordSys=" + cs)
+        )
+    )
+    if tc != "" do
+    (
+        case tc of
+        (
+            "pivot":     toolMode.pivotCenter()
+            "selection": toolMode.selectionCenter()
+            "transform": toolMode.transformCenter()
+            default:     mcpFail "err.bad_value" a1:("center=" + tc)
+        )
+    )
+    mcpRedraw()
+    mcpH_get_coord_sys params
 )
 
 
@@ -1837,6 +1971,9 @@ fn mcpRegisterObjects =
     mcpRegister "mirror_object" mcpH_mirror_object label:"Mirror Object"
     mcpRegister "set_pivot" mcpH_set_pivot label:"Set Pivot"
     mcpRegister "reset_transform" mcpH_reset_transform label:"Reset Transform"
+    mcpRegister "reset_xform" mcpH_reset_xform label:"Reset XForm"
+    mcpRegister "get_coord_sys" mcpH_get_coord_sys undoable:false label:"Get Coord Sys"
+    mcpRegister "set_coord_sys" mcpH_set_coord_sys undoable:false label:"Set Coord Sys"
     mcpRegister "snap_objects_to_grid" mcpH_snap_objects_to_grid label:"Snap To Grid"
     mcpRegister "scatter_objects" mcpH_scatter_objects label:"Scatter Objects"
 

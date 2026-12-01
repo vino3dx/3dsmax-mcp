@@ -154,8 +154,10 @@ TOOLS.append(tool(
     "filter classof c != Targetobject when iterating cameras; use LayerManager.count / getLayer i; "
     "scale node [x,y,z] takes 2 args; copy arrays and check isValidNode before deleting nodes.",
     props={
-        "code": s("要执行的 MAXScript 代码。", "MAXScript code to execute.",
+        "code": s("要执行的 MAXScript 代码（若传 file 可留空字符串）。", "MAXScript code to execute (may be empty if file is set).",
                   examples=["select $Box001", "(objects as array).count"]),
+        "file": s("可选本地 .ms 脚本路径；指定后会直接读取并执行该文件并捕获输出。",
+                  "Optional local .ms script path to read and execute with captured output."),
         "asOneUndo": b("是否把整段代码包成一步撤销（默认否）。",
                        "Wrap the whole snippet in one undo step (default false)."),
         "label": s("撤销步骤名称。", "Undo step label."),
@@ -175,7 +177,9 @@ TOOLS.append(tool(
     "Note: 3ds Max 2020 ships Python 2.7 only, 2021 and later ship Python 3. "
     "Check the version if your script needs pymxs.",
     props={
-        "code": s("要执行的 Python 代码。", "Python code to execute."),
+        "code": s("要执行的 Python 代码（若传 file 可留空字符串）。", "Python code to execute (may be empty if file is set)."),
+        "file": s("可选本地 .py 脚本路径；指定后会直接读取并执行该文件并捕获 stdout/stderr。",
+                  "Optional local .py script path to read and execute with captured stdout/stderr."),
         "readOnly": b("纯查询脚本可设为 true，避免使全部场景上下文缓存失效（默认 false）。",
                       "Set true for pure read-only queries so scene context caches are not invalidated (default false)."),
     },
@@ -365,6 +369,28 @@ TOOLS.append(tool(
                      "Required as true to overwrite an existing .max file."),
     },
     required=["path"],
+))
+
+TOOLS.append(tool(
+    "scene_checkpoint", "scene",
+    "为当前场景创建安全备份检查点（saveMaxFile useNewFile:false，不改变当前打开文件路径）。"
+    "在大场景批量修改、塌陷或缩放前强烈建议调用，替代大场景易阻塞的 undo_last。",
+    "Save a non-intrusive backup checkpoint of the current scene (does not change current file path). "
+    "Recommended before risky batch edits/collapses instead of relying on undo_last in large scenes.",
+    props={
+        "name": s("检查点标签名（默认 auto）。", "Checkpoint label (default auto).", default="auto"),
+    },
+    mutating=False,
+))
+
+TOOLS.append(tool(
+    "scene_restore_checkpoint", "scene",
+    "从最近一次或指定路径的 scene_checkpoint 恢复场景。**会覆盖当前未保存的场景修改。**",
+    "Restore the scene from the latest or specified scene_checkpoint. **Overwrites unsaved scene changes.**",
+    props={
+        "path": s("指定检查点 .max 文件路径；省略则恢复最新检查点。",
+                  "Checkpoint .max file path; omit to restore the most recent checkpoint."),
+    },
 ))
 
 TOOLS.append(tool(
@@ -905,68 +931,46 @@ TOOLS.extend([
 # ============================================================ compact hub tools
 TOOLS.extend([
     hub_tool(
-        "bridge_hub", "system",
-        "桥接与系统综合中枢工具（聚合 33 项系统功能）：桥接状态/心跳/自检/重启、语言切换、"
-        "Max 版本/路径/系统信息、MAXScript/Python 执行、撤销/重做/Hold/Fetch、单位与时间配置、"
-        "类反射查询与通用属性读写、以及 workflow_run 工作流编排。通过 action 选择具体命令，params 传入对应参数。",
-        "Consolidated bridge & system hub (33 actions): bridge status/ping/selftest/restart, language, "
-        "Max version/paths/system info, MAXScript/Python execution, undo/redo/hold/fetch, units & time config, "
-        "class introspection, generic property read/write, and workflow_run. Pick an action and pass its params.",
+        "max_system", "system",
+        "系统、桥接、上下文与工作流中枢（聚合 37 项系统与上下文功能）：桥接状态/自检/重启、语言/单位/时间配置、"
+        "撤销/Hold、类反射与属性读写、场景上下文缓存（context_get/refresh/stats/events）、内置面板与 workflow_run。"
+        "传 help=true 可查询任意 action 的精确参数 Schema。",
+        "System, bridge, context & workflow hub (37 actions): bridge status/ping/selftest/restart, "
+        "language/units/time, undo/hold, class introspection, context_get/refresh/stats/events, client_ui, workflow_run. "
+        "Pass help=true to inspect exact parameter schema for any action.",
         actions=[
             "bridge_status", "bridge_ping", "bridge_restart", "bridge_capabilities", "bridge_selftest",
             "set_language", "get_language", "get_max_version", "get_paths", "get_system_info",
-            "list_render_engines", "execute_maxscript", "execute_python",
-            "undo_last", "redo_last", "begin_undo", "end_undo", "cancel_undo",
+            "list_render_engines", "undo_last", "redo_last", "begin_undo", "end_undo", "cancel_undo",
             "hold_scene", "fetch_scene", "release_scene",
             "set_units", "get_units", "set_time_config", "get_time_config",
             "list_max_classes", "get_class_properties", "get_class_methods", "does_class_exist",
             "list_scene_classes", "get_property_value", "set_property_value", "workflow_run",
-        ],
-        mutating=True,
-        mutates=ALL_DOMAINS,
-    ),
-    hub_tool(
-        "scene_hub", "scene",
-        "场景、图层、外部资源与场景快照综合中枢工具（聚合 18 项场景功能）：场景信息/统计、"
-        "新建/重置/打开/保存/另存为/合并、场景快照与差异对比（scene_snapshot）、"
-        "图层列表/创建/删除/属性设置/分配对象、外部资源列表/缺失检测/批量重链接。",
-        "Consolidated scene, layer, asset & snapshot hub (18 actions): scene info/statistics, "
-        "new/reset/open/save/save_as/merge, scene_snapshot & diff, layer management, and external asset tracking/relinking.",
-        actions=[
-            "scene_info", "scene_statistics", "scene_new", "scene_reset",
-            "scene_open", "scene_save", "scene_save_as", "scene_merge", "scene_snapshot",
-            "list_layers", "create_layer", "delete_layer", "set_layer_properties",
-            "assign_to_layer", "move_objects_to_new_layer",
-            "get_scene_assets", "find_missing_assets", "relink_assets",
-        ],
-        mutating=True,
-        mutates=ALL_DOMAINS,
-    ),
-    hub_tool(
-        "context_hub", "context",
-        "场景上下文缓存、变更账本与内置面板中枢工具（聚合 6 项只读上下文功能）："
-        "context_get（增量/全量 9 域快照）、context_refresh、context_stats、context_events、"
-        "client_ui（打开/关闭/刷新 Max 内面板）、client_status。",
-        "Consolidated scene-context cache, change ledger & in-Max client panel hub (6 read-only actions): "
-        "context_get, context_refresh, context_stats, context_events, client_ui, client_status.",
-        actions=[
             "context_get", "context_refresh", "context_stats", "context_events",
             "client_ui", "client_status",
         ],
-        mutating=False,
-        mutates=(),
+        mutating=True,
+        mutates=ALL_DOMAINS,
     ),
     hub_tool(
-        "file_hub", "files",
-        "文件系统操作中枢工具（聚合 8 项文件功能）：读取/写入文本文件、列出目录、检查文件存在、"
-        "创建目录、复制/删除文件、获取文件信息。",
-        "Consolidated file system operations hub (8 actions): read/write text files, list directory, "
-        "file exists, make directory, copy/delete file, get file info.",
+        "max_scene", "scene",
+        "场景、检查点备份、图层、贴图资源与文件 IO 中枢（聚合 28 项功能）：场景信息/新建/打开/保存/合并、"
+        "安全检查点备份与恢复（scene_checkpoint/scene_restore_checkpoint）、scene_snapshot 快照对比、"
+        "图层增删改查、外部贴图检测与重链接，以及文本文件/目录读写。传 help=true 可查子命令参数。",
+        "Scene, checkpoint backup, layers, external assets & file IO hub (28 actions): scene info/new/reset/open/save/merge, "
+        "scene_checkpoint/restore_checkpoint, scene_snapshot, layer management, asset relinking, and file IO. "
+        "Pass help=true to inspect exact parameter schema.",
         actions=[
+            "scene_info", "scene_statistics", "scene_new", "scene_reset",
+            "scene_open", "scene_save", "scene_save_as", "scene_checkpoint", "scene_restore_checkpoint",
+            "scene_merge", "scene_snapshot",
+            "list_layers", "create_layer", "delete_layer", "set_layer_properties",
+            "assign_to_layer", "move_objects_to_new_layer",
+            "get_scene_assets", "find_missing_assets", "relink_assets",
             "read_text_file", "write_text_file", "list_directory", "file_exists",
             "make_directory", "copy_file", "delete_file", "get_file_info",
         ],
         mutating=True,
-        mutates=("assets",),
+        mutates=ALL_DOMAINS,
     ),
 ])

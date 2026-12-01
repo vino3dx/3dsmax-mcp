@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Dict, List
 
-from .domains import OBJECTS_AND_SCENE
+
 from .schema import Tool, arr, b, hub_tool, i, n, num3, s, tool
 
 TOOLS: List[Tool] = []
@@ -328,13 +328,15 @@ TOOLS.append(tool(
 
 TOOLS.append(tool(
     "set_pivot", "objects",
-    "移动或居中对象的轴点（pivot）。place=放到指定坐标，center=几何中心，origin=世界原点。"
-    "烘焙动画/父子链接前先定好轴点，否则旋转会绕错位置。",
-    "Move or center an object's pivot. place=given coord, center=geometric center, origin=world origin. "
-    "Set the pivot before baking animation or parenting or rotation spins around the wrong spot.",
+    "设置或对齐对象轴点（pivot）：place=指定坐标，center=几何中心，bottom_center=底面中心（贴地资产常用），"
+    "top_center=顶面中心，origin=世界原点，reset=重置轴点，world_align=轴点对齐世界坐标系。",
+    "Set or align an object's pivot: place=given coord, center=bbox center, bottom_center=bbox bottom center, "
+    "top_center=bbox top center, origin=world origin, reset=ResetPivot, world_align=WorldAlignPivot.",
     props={
         "objects": arr("对象名称列表；省略则用当前选择。", "Object names; omit for the selection."),
-        "mode": s("place/center/origin。", "place/center/origin.", enum=["place", "center", "origin"], default="place"),
+        "mode": s("轴点模式。", "Pivot mode.",
+                  enum=["place", "center", "bottom_center", "top_center", "origin", "reset", "world_align"],
+                  default="place"),
         "position": num3("place 模式下轴点坐标 [x,y,z]。", "Pivot coord for place mode [x,y,z]."),
     },
 ))
@@ -350,6 +352,40 @@ TOOLS.append(tool(
         "scale": b("是否清零缩放，默认是。", "Reset scale, default true."),
         "position": b("是否清零位置，默认否。", "Reset position, default false."),
     },
+))
+
+TOOLS.append(tool(
+    "reset_xform", "objects",
+    "执行 3ds Max 原生 Reset XForm，把旋转与缩放烘焙到顶点几何中，使对象外观不变而缩放归 [1,1,1]。"
+    "导出 FBX 到 Unreal/Unity 或布尔/修改器异常前必备；默认自动塌陷堆栈。",
+    "Run native 3ds Max ResetXForm to bake rotation/scale into geometry while keeping visual shape and resetting scale to [1,1,1]. "
+    "Essential before UE/Unity FBX export; collapses stack by default.",
+    props={
+        "objects": arr("对象名称列表；省略则用当前选择。", "Object names; omit for the selection."),
+        "collapse": b("ResetXForm 后是否自动塌陷堆栈（默认 true）。", "Collapse stack after ResetXForm (default true).", default=True),
+        "resetPivot": b("是否同时执行 ResetPivot（默认 false）。", "Also run ResetPivot before ResetXForm (default false).", default=False),
+    },
+))
+
+TOOLS.append(tool(
+    "get_coord_sys", "objects",
+    "读取 3ds Max 当前参考坐标系（world/local/parent/view/screen/grid/gimbal）与变换中心（pivot/selection/transform）。",
+    "Get the active 3ds Max reference coordinate system and transform center.",
+    mutating=False,
+))
+
+TOOLS.append(tool(
+    "set_coord_sys", "objects",
+    "切换 3ds Max 视口参考坐标系（world/local/parent/view/screen/grid/gimbal）和变换中心（pivot/selection/transform）。",
+    "Set the active 3ds Max reference coordinate system and transform center.",
+    props={
+        "coordSys": s("参考坐标系。", "Reference coordinate system.",
+                      enum=["world", "local", "parent", "view", "screen", "grid", "gimbal"]),
+        "center": s("变换中心。", "Transform center.",
+                    enum=["pivot", "selection", "transform"]),
+    },
+    mutating=True,
+    mutates=(),
 ))
 
 TOOLS.append(tool(
@@ -834,13 +870,15 @@ TOOLS.append(tool(
 # ============================================================ compact hub tools
 TOOLS.extend([
     hub_tool(
-        "create_hub", "objects",
-        "几何体与样条线创建综合中枢工具（聚合 25 项创建与样条点读写功能）："
-        "支持全部基础几何体（Box/Sphere/Cylinder/Cone/Torus/Teapot/Plane/Tube/Pyramid/Hedra/GeoSphere/"
-        "ChamferBox/Capsule 及通用 create_primitive）与全部样条图形（Line/Rectangle/Circle/Ellipse/NGon/"
-        "Donut/Arc/Helix/Text）以及样条点读写（spline_get_points/spline_set_points）。",
-        "Consolidated primitive & spline creation hub (25 actions): all standard/extended primitives, "
-        "generic create_primitive, all spline shapes, and spline_get_points / spline_set_points.",
+        "max_objects", "objects",
+        "对象创建、空间变换、坐标系、Reset XForm、摆放、选择与层级中枢（聚合 68 项对象功能）："
+        "全部几何体与样条创建、世界/局部/父级坐标系变换（transform_object/get_coord_sys/set_coord_sys）、"
+        "枢轴点（含底面中心/世界对齐）、原生 Reset XForm（reset_xform）、表面落位/样条分布/穿模检测、"
+        "选择显隐冻结、父子层级/编组/克隆阵列与布尔运算。传 help=true 可查子命令参数。",
+        "Objects, transforms, coordinate systems, Reset XForm, placement, selection & hierarchy hub (68 actions): "
+        "primitives/splines, world/local/parent transforms, get/set_coord_sys, set_pivot, reset_xform, "
+        "placement/overlap check, selection/visibility, hierarchy/groups/cloning/arrays, and booleans. "
+        "Pass help=true to inspect exact parameter schema.",
         actions=[
             "create_primitive", "create_box", "create_sphere", "create_cylinder", "create_cone",
             "create_torus", "create_teapot", "create_plane", "create_tube", "create_pyramid",
@@ -848,53 +886,13 @@ TOOLS.extend([
             "create_line", "create_rectangle", "create_circle", "create_ellipse", "create_ngon",
             "create_donut", "create_arc", "create_helix", "create_text",
             "spline_get_points", "spline_set_points",
-        ],
-        mutating=True,
-        mutates=OBJECTS_AND_SCENE,
-    ),
-    hub_tool(
-        "transform_hub", "objects",
-        "空间变换、克隆阵列与资产自动摆放综合中枢工具（聚合 13 项变换与布局功能）："
-        "移动/旋转/缩放（transform_object）、对齐、镜像、枢轴点设置、重置变换、网格吸附、"
-        "随机散布（scatter_objects）、克隆（clone_objects）、阵列（array_objects）、"
-        "表面吸附（place_on_surface）、相对包围盒摆放（place_relative）、沿样条分布（distribute_along_spline）、"
-        "以及穿模重叠检测（check_overlaps）。",
-        "Consolidated transform, clone, array & asset placement hub (13 actions): transform_object, "
-        "align_objects, mirror_object, set_pivot, reset_transform, snap_objects_to_grid, scatter_objects, "
-        "clone_objects, array_objects, place_on_surface, place_relative, distribute_along_spline, check_overlaps.",
-        actions=[
             "transform_object", "align_objects", "mirror_object", "set_pivot", "reset_transform",
+            "reset_xform", "get_coord_sys", "set_coord_sys",
             "snap_objects_to_grid", "scatter_objects", "clone_objects", "array_objects",
             "place_on_surface", "place_relative", "distribute_along_spline", "check_overlaps",
-        ],
-        mutating=True,
-        mutates=OBJECTS_AND_SCENE,
-    ),
-    hub_tool(
-        "select_hub", "objects",
-        "对象选择、查询与显隐冻结综合中枢工具（聚合 14 项选择与状态功能）："
-        "列出对象（list_objects）、查找对象（find_objects）、对象详情（get_object_info）、计数（count_objects）、"
-        "获取/设置选择（get_selection/select_objects/deselect_all/select_all/select_by_superclass）、"
-        "以及隐藏/显示/冻结/解冻（hide_objects/unhide_all/unhide_objects/freeze_objects/unfreeze_all）。",
-        "Consolidated object selection, query & visibility/freeze hub (14 actions): list/find/info/count objects, "
-        "selection management, and hide/unhide/freeze/unfreeze.",
-        actions=[
             "list_objects", "find_objects", "get_object_info", "count_objects",
             "get_selection", "select_objects", "deselect_all", "select_all", "select_by_superclass",
             "hide_objects", "unhide_all", "unhide_objects", "freeze_objects", "unfreeze_all",
-        ],
-        mutating=True,
-        mutates=OBJECTS_AND_SCENE,
-    ),
-    hub_tool(
-        "hierarchy_hub", "objects",
-        "父子层级、成组、重命名、删除与布尔运算综合中枢工具（聚合 13 项层级与生命周期功能）："
-        "父子链接/解绑/层级树查询、成组/解组/开组/关组、重命名（rename_object）、删除（delete_objects）、"
-        "样条合并（attach_objects）、元素拆分（detach_elements）、以及布尔运算（boolean_operation/proboolean）。",
-        "Consolidated hierarchy, grouping, lifecycle & boolean hub (13 actions): parent/unparent/get_hierarchy, "
-        "group/ungroup/open_group/close_group, rename_object, delete_objects, attach_objects, detach_elements, "
-        "boolean_operation, proboolean.",
-        actions=[
             "parent_objects", "unparent_objects", "get_hierarchy",
             "group_objects", "ungroup_objects", "open_group", "close_group",
             "rename_object", "delete_objects", "attach_objects", "detach_elements",

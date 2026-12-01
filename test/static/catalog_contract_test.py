@@ -132,10 +132,16 @@ PREFIX_WHITELIST: Dict[str, str] = {
                     "is no scene object type it could be named after",
     "scene_snapshot": "scene_ is the documented domain prefix of the scene "
                       "category; this one reads the whole scene as one value",
-    "hierarchy_hub": "compound hub for parenting and grouping operations in "
-                     "the objects category",
-    "model_hub": "model_ prefix marks spline/surface and conversion hub in "
-                 "the modeling category",
+    "max_system": "consolidated compact domain hub",
+    "max_scene": "consolidated compact domain hub",
+    "max_objects": "consolidated compact domain hub",
+    "max_modeling": "consolidated compact domain hub",
+    "max_materials": "consolidated compact domain hub",
+    "max_lighting": "consolidated compact domain hub",
+    "max_animation": "consolidated compact domain hub",
+    "max_rigging": "consolidated compact domain hub",
+    "max_pipeline": "consolidated compact domain hub",
+    "max_vision": "consolidated compact domain hub",
 }
 
 #: mutating-flag exceptions, each with a reason (A5).
@@ -144,8 +150,6 @@ MUTATING_WHITELIST: Dict[str, str] = {
                     "undo semantics apply to it",
     "ctrl_add_list": "'list' is a noun here (Max list controller), not the "
                      "verb; adding a controller is a real mutation",
-    "poly_query_hub": "compound hub covering both read-only topology queries "
-                      "and sub-object selection writes",
 }
 
 #: Preset keys the bridge layer knows how to read, with the consumer site.

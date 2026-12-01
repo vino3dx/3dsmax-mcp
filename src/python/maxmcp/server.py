@@ -21,7 +21,7 @@ from . import errors, i18n, scene_state
 from .batch import PER_OBJECT_TOOLS, RECONCILE_TOOLS, BatchExecutor
 from .bridge import BridgeError, MaxBridge
 from .catalog import build_catalog
-from .catalog.schema import COMPACT_TOOLS, Catalog, Tool
+from .catalog.schema import HUB_TOOLS, Catalog, Tool
 from .config import (
     APP_NAME,
     CONTEXT_RESOURCE_URI,
@@ -846,7 +846,7 @@ class MaxMcpServer:
             return run
 
         if entry.local:
-            if entry.name in COMPACT_TOOLS:
+            if entry.name in HUB_TOOLS:
                 return self._run_hub_tool(entry, arguments, run)
             # Local tools validate their arguments exactly like bridged ones, but
             # the payload stays as Python values (there is no ANSI wire to encode).
@@ -980,13 +980,58 @@ class MaxMcpServer:
 
     def _run_hub_tool(self, entry: Tool, arguments: Dict[str, Any],
                       run: Dict[str, Any]) -> Dict[str, Any]:
-        """Dispatch a compound hub call to its underlying atomic tool."""
+        """Dispatch a compound hub call to its underlying atomic tool (or return help schema)."""
+        want_help = bool(arguments.get("help"))
         raw_action = arguments.get("action")
-        if raw_action is None:
-            run["validation_error"] = "missing required parameter(s): action"
-            return run
         properties = entry.schema.get("properties", {})
         action_spec = properties.get("action", {})
+        allowed_actions = list(action_spec.get("enum") or [])
+
+        if want_help or raw_action is None:
+            if not raw_action:
+                items = []
+                for act_name in allowed_actions:
+                    sub = self.catalog.get(act_name)
+                    if sub is None:
+                        continue
+                    desc = sub.description_zh if self.config.language == "zh" else sub.description_en
+                    items.append({
+                        "action": act_name,
+                        "required": list(sub.schema.get("required") or []),
+                        "description": desc,
+                    })
+                run.update({
+                    "ok": True,
+                    "payload": {"hub": entry.name, "count": len(items), "actions": items},
+                    "operation_id": "help-" + uuid.uuid4().hex[:8],
+                })
+                return run
+            try:
+                action = str(_coerce(raw_action, action_spec, "action"))
+            except ValueError as exc:
+                run["validation_error"] = str(exc)
+                return run
+            sub = self.catalog.get(action)
+            if sub is None:
+                run["validation_error"] = "unknown action: {0}".format(action)
+                return run
+            run.update({
+                "ok": True,
+                "payload": {
+                    "hub": entry.name,
+                    "action": action,
+                    "description": sub.description_zh if self.config.language == "zh" else sub.description_en,
+                    "mutating": sub.mutating,
+                    "required": list(sub.schema.get("required") or []),
+                    "properties": sub.schema.get("properties", {}),
+                },
+                "operation_id": "help-" + uuid.uuid4().hex[:8],
+            })
+            return run
+
+        if raw_action is None:
+            run["validation_error"] = "missing required parameter(s): action (or pass help=true to list actions)"
+            return run
         try:
             action = _coerce(raw_action, action_spec, "action")
         except ValueError as exc:
@@ -1029,7 +1074,7 @@ class MaxMcpServer:
             "scene_snapshot": self._tool_scene_snapshot,
             "workflow_run": self._tool_workflow_run,
         }
-        for hub_name in COMPACT_TOOLS:
+        for hub_name in HUB_TOOLS:
             handlers[hub_name] = self._run_hub_tool
         return handlers
 

@@ -1559,7 +1559,7 @@ mcpRegisterPoly()
 
 global mcpH_mod_add, mcpH_mod_remove, mcpH_mod_list, mcpH_mod_get_params
 global mcpH_mod_set_param, mcpH_mod_set_params, mcpH_mod_enable, mcpH_mod_disable
-global mcpH_mod_reorder, mcpH_mod_rename, mcpH_mod_get_gizmo_info
+global mcpH_mod_reorder, mcpH_mod_rename, mcpH_mod_get_gizmo_info, mcpH_mod_set_gizmo, mcpH_mod_copy
 global mcpH_mod_set_sub_object_selection
 global mcpSetOneModParam, mcpApplyModParams, mcpModCoerceValue, mcpModValueMatches
 global mcpModNumFrom, mcpModIntFrom, mcpModFailureDetail
@@ -2347,6 +2347,109 @@ fn mcpH_mod_get_gizmo_info params =
     )
     local p = #()
     mcpPair p "gizmos" out
+    mcpPair p "message" (mcpMsg "msg.ok")
+    mcpObj p
+)
+
+
+/*-------------------------------------------------------------- mod_set_gizmo */
+fn mcpH_mod_set_gizmo params =
+(
+    local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
+    local spec = mcpReqStr params "modifier"
+    local mode = toLower (mcpStr params "mode" default:"absolute")
+    local hasPos = (mcpGet params "position") != undefined
+    local hasRot = (mcpGet params "rotation") != undefined
+    local hasScl = (mcpGet params "scale") != undefined
+    local posVal = mcpPoint3From (mcpGet params "position") default:[0,0,0]
+    local rotVal = mcpPoint3From (mcpGet params "rotation") default:[0,0,0]
+    local sclVal = mcpPoint3From (mcpGet params "scale") default:[1,1,1]
+
+    local applied = #()
+    local failures = #()
+    for n in nodes do
+    (
+        local nm = "?"
+        try ( nm = n.name ) catch ( nm = "?" )
+        local ok = true
+        local err = ""
+        try
+        (
+            local m = mcpFindModifier n spec
+            if m == undefined do mcpFail "msg.no_modifier" a1:nm a2:spec
+            local g = undefined
+            try ( g = m.gizmo ) catch ( g = undefined )
+            if g == undefined do mcpFail "err.bad_value" a1:("modifier has no gizmo: " + spec)
+            if hasPos do
+            (
+                if mode == "relative" then g.position = g.position + posVal
+                else g.position = posVal
+            )
+            if hasRot do
+            (
+                local q = (eulerAngles rotVal.x rotVal.y rotVal.z) as quat
+                if mode == "relative" then g.rotation = (g.rotation as quat) * q
+                else g.rotation = q
+            )
+            if hasScl do
+            (
+                if mode == "relative" then g.scale = [g.scale.x * sclVal.x, g.scale.y * sclVal.y, g.scale.z * sclVal.z]
+                else g.scale = sclVal
+            )
+        )
+        catch ( ok = false; err = (getCurrentException() as string) )
+        if ok then append applied nm
+        else append failures (nm + ": " + err)
+    )
+    mcpRedraw()
+    local p = #()
+    mcpPair p "modifier" spec
+    mcpPair p "mode" mode
+    mcpPair p "applied" applied
+    mcpPair p "failures" failures
+    mcpPair p "message" (mcpMsg "msg.ok")
+    mcpObj p
+)
+
+
+/*-------------------------------------------------------------- mod_copy */
+fn mcpH_mod_copy params =
+(
+    local srcName = mcpReqStr params "source"
+    local srcNode = mcpResolveNode srcName
+    if srcNode == undefined do mcpFail "err.node_not_found" a1:srcName
+    local spec = mcpReqStr params "modifier"
+    local srcMod = mcpFindModifier srcNode spec
+    if srcMod == undefined do mcpFail "msg.no_modifier" a1:srcNode.name a2:spec
+    local targets = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
+    local asInst = mcpBool params "instance" default:false
+
+    local applied = #()
+    local failures = #()
+    for n in targets do
+    (
+        local nm = "?"
+        try ( nm = n.name ) catch ( nm = "?" )
+        local ok = true
+        local err = ""
+        try
+        (
+            local mToAdd = if asInst then srcMod else (copy srcMod)
+            local before = n.modifiers.count
+            addModifier n mToAdd
+            if n.modifiers.count <= before do mcpFail "err.bad_value" a1:"modifier did not enter the stack"
+        )
+        catch ( ok = false; err = (getCurrentException() as string) )
+        if ok then append applied nm
+        else append failures (nm + ": " + err)
+    )
+    mcpRedraw()
+    local p = #()
+    mcpPair p "source" srcNode.name
+    mcpPair p "modifier" (try ( srcMod.name ) catch ( spec ))
+    mcpPair p "instance" asInst
+    mcpPair p "applied" applied
+    mcpPair p "failures" failures
     mcpPair p "message" (mcpMsg "msg.ok")
     mcpObj p
 )
@@ -3148,6 +3251,8 @@ fn mcpH_poly_get_elements params =
 /*---------------------------------------------------------------- registration */
 fn mcpRegisterModelingExt =
 (
+    mcpRegister "mod_set_gizmo" mcpH_mod_set_gizmo label:"Set Modifier Gizmo"
+    mcpRegister "mod_copy" mcpH_mod_copy label:"Copy Modifier"
     mcpRegister "mod_toggle" mcpH_mod_toggle label:"Toggle Modifier"
     mcpRegister "mod_collapse" mcpH_mod_collapse label:"Collapse Modifier Stack"
     mcpRegister "poly_get_selection" mcpH_poly_get_selection undoable:false label:"Get Sub-Object Selection"

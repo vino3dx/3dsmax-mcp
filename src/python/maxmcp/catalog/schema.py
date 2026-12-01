@@ -171,8 +171,8 @@ def hub_tool(
     action_list = list(actions)
     props: Dict[str, Any] = {
         "action": s(
-            "要执行的子命令名称（必选）。可选值见 enum 列表。",
-            "Sub-command action to execute (required). Pick one from the enum list.",
+            "要执行的子命令名称（help=true 且省略时列出全部子命令）。可选值见 enum 列表。",
+            "Sub-command action to execute (omit with help=true to list all actions). Pick from enum.",
             enum=action_list,
             examples=action_list[:3] if action_list else None,
         ),
@@ -182,6 +182,10 @@ def hub_tool(
             "Parameter key-value object forwarded to the chosen action (e.g. {\"name\":\"Box001\",\"length\":10}).",
             additional=True,
         ),
+        "help": b(
+            "设为 true 时不执行操作，直接返回指定 action 的完整参数 Schema（省略 action 则列出该工具全部子命令说明）。",
+            "When true, do not execute; return the exact parameter schema for the given action (or list all actions if omitted).",
+        ),
     }
     return tool(
         name=name,
@@ -189,7 +193,7 @@ def hub_tool(
         zh=zh,
         en=en,
         props=props,
-        required=["action"],
+        required=[],
         mutating=mutating,
         local=True,
         mutates=mutates if mutates is not None else (_domains.ALL_DOMAINS if mutating else ()),
@@ -225,13 +229,16 @@ CORE_TOOLS = frozenset({
 # high-capacity compound tools (4 per source module), so MCP clients with strict
 # tool-count limits (typically 20-40 tools) can access 100% of the 3ds Max
 # capabilities without dropping a single command.
-COMPACT_TOOLS = frozenset({
-    "bridge_hub", "scene_hub", "context_hub", "file_hub",
-    "create_hub", "transform_hub", "select_hub", "hierarchy_hub",
-    "poly_query_hub", "poly_edit_hub", "mod_hub", "model_hub",
-    "mat_hub", "map_uvw_hub", "light_hub", "cam_env_hub",
-    "anim_key_hub", "ctrl_constraint_hub", "rig_bone_ik_hub", "rig_skin_morph_hub",
-    "render_hub", "vision_viewport_hub", "bake_hub", "export_import_hub",
+HUB_TOOLS = frozenset({
+    "max_system", "max_scene", "max_objects", "max_modeling",
+    "max_materials", "max_lighting", "max_animation", "max_rigging",
+    "max_pipeline", "max_vision",
+})
+
+# Default compact surface: 10 domain hubs + 2 direct scripting tools = 12 tools
+# covering 100% of all 3ds Max actions without bloating client tool lists.
+COMPACT_TOOLS = HUB_TOOLS | frozenset({
+    "execute_maxscript", "execute_python",
 })
 
 #: Named subsets, so a client does not have to carry all tool descriptions.

@@ -1690,6 +1690,9 @@ fn mcpH_uvw_map params =
   local sx = mcpNum params "sizeX" default:-1.0
   local sy = mcpNum params "sizeY" default:-1.0
   local sz = mcpNum params "sizeZ" default:-1.0
+  local ch = mcpInt params "mapChannel" default:1
+  local axisStr = toLower (mcpStr params "axis" default:"")
+  local rwms = mcpBool params "realWorldMapSize" default:false
   local applied = #()
   local failures = #()
   for n in nodes do
@@ -1705,6 +1708,11 @@ fn mcpH_uvw_map params =
       mod.utile = u
       mod.vtile = v
       mod.wtile = w
+      if ch >= 1 do mod.mapChannel = ch
+      if axisStr == "x" then mod.axis = 0
+      else if axisStr == "y" then mod.axis = 1
+      else if axisStr == "z" then mod.axis = 2
+      try ( mod.realWorldMapSize = rwms ) catch ( rwms = false )
       if sx > 0 do mod.length = sx
       if sy > 0 do mod.width = sy
       if sz > 0 do mod.height = sz
@@ -1785,9 +1793,10 @@ fn mcpH_uvw_get_channels params =
     local chans = #()
     try
     (
-      local mesh = n.mesh
-      local num = getNumMaps mesh
-      for i = 1 to num do ( if (meshop.getMapSupport mesh i) do append chans i )
+      local mesh = snapshotAsMesh n
+      local num = meshop.getNumMaps mesh
+      for i = 1 to (num - 1) do ( if (meshop.getMapSupport mesh i) do append chans i )
+      delete mesh
     )
     catch()
     mcpPair it "channels" chans
@@ -1796,6 +1805,152 @@ fn mcpH_uvw_get_channels params =
   local p = #()
   mcpPair p "count" out.count
   mcpPair p "objects" out
+  mcpObj p
+)
+
+
+fn mcpH_uvw_xform params =
+(
+  local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
+  local uTile = mcpNum params "uTile" default:1.0
+  local vTile = mcpNum params "vTile" default:1.0
+  local wTile = mcpNum params "wTile" default:1.0
+  local uOff = mcpNum params "uOffset" default:0.0
+  local vOff = mcpNum params "vOffset" default:0.0
+  local wOff = mcpNum params "wOffset" default:0.0
+  local rot = mcpNum params "rotation" default:0.0
+  local flipU = mcpBool params "flipU" default:false
+  local flipV = mcpBool params "flipV" default:false
+  local ch = mcpInt params "mapChannel" default:1
+  local applied = #()
+  local failures = #()
+  for n in nodes do
+  (
+    try
+    (
+      mcpEnsureClass "UVW_Xform"
+      local m = UVW_Xform()
+      m.U_Tile = uTile
+      m.V_Tile = vTile
+      m.W_Tile = wTile
+      m.U_Offset = uOff
+      m.V_Offset = vOff
+      m.W_Offset = wOff
+      m.Rotation_Angle = rot
+      m.U_Flip = if flipU then 1 else 0
+      m.V_Flip = if flipV then 1 else 0
+      if ch >= 1 do m.Map_Channel = ch
+      local before = n.modifiers.count
+      addModifier n m
+      if n.modifiers.count <= before do mcpFail "err.bad_value" a1:"modifier did not enter the stack"
+      append applied n.name
+    )
+    catch ( append failures (n.name + ": " + (getCurrentException() as string)) )
+  )
+  mcpRedraw()
+  local p = #()
+  mcpPair p "mapChannel" ch
+  mcpPair p "applied" applied
+  mcpPair p "failures" failures
+  mcpPair p "message" (mcpMsg "msg.ok")
+  mcpObj p
+)
+
+fn mcpH_uvw_flatten_pack params =
+(
+  local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
+  local ch = mcpInt params "mapChannel" default:1
+  local angle = mcpNum params "angle" default:45.0
+  local spacing = mcpNum params "spacing" default:0.02
+  local doFlatten = mcpBool params "flatten" default:true
+  local doPack = mcpBool params "pack" default:true
+  local doRotate = mcpBool params "rotateClusters" default:true
+  local doNormalize = mcpBool params "normalize" default:true
+  local doCollapse = mcpBool params "collapse" default:false
+
+  local prevSel = selection as array
+  local applied = #()
+  local failures = #()
+  max modify mode
+  for n in nodes do
+  (
+    try
+    (
+      mcpEnsureClass "Unwrap_UVW"
+      select n
+      local m = Unwrap_UVW()
+      if ch >= 1 do m.setMapChannel ch
+      local before = n.modifiers.count
+      addModifier n m
+      if n.modifiers.count <= before do mcpFail "err.bad_value" a1:"modifier did not enter the stack"
+      modPanel.setCurrentObject m
+      subobjectLevel = 3
+      local nPolys = m.numberPolygons()
+      if nPolys > 0 do
+      (
+        local allPolys = #{1..nPolys}
+        m.selectPolygons allPolys
+        if doFlatten do
+        (
+          local dirs = #([1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1])
+          m.flattenMap angle dirs spacing doNormalize 0 doRotate true
+        )
+        if doPack do
+        (
+          m.pack 1 spacing doNormalize doRotate true
+        )
+      )
+      subobjectLevel = 0
+      if doCollapse do collapseStack n
+      append applied n.name
+    )
+    catch ( append failures (n.name + ": " + (getCurrentException() as string)) )
+  )
+  try ( select prevSel ) catch ( clearSelection() )
+  mcpRedraw()
+  local p = #()
+  mcpPair p "mapChannel" ch
+  mcpPair p "collapsed" doCollapse
+  mcpPair p "applied" applied
+  mcpPair p "failures" failures
+  mcpPair p "message" (mcpMsg "msg.ok")
+  mcpObj p
+)
+
+fn mcpH_uvw_channel_ops params =
+(
+  local nodes = mcpResolveNodes (mcpArr params "objects") fallbackToSelection:true
+  local op = toLower (mcpStr params "operation" default:"copy")
+  local srcCh = mcpInt params "sourceChannel" default:1
+  local dstCh = mcpInt params "targetChannel" default:2
+  local applied = #()
+  local failures = #()
+  for n in nodes do
+  (
+    try
+    (
+      if op == "copy" then
+      (
+        channelInfo.CopyChannel n 3 srcCh
+        channelInfo.PasteChannel n 3 dstCh
+      )
+      else if op == "clear" then
+      (
+        channelInfo.ClearChannel n dstCh
+      )
+      else mcpFail "err.bad_value" a1:("operation=" + op)
+      append applied n.name
+    )
+    catch ( append failures (n.name + ": " + (getCurrentException() as string)) )
+  )
+  mcpRedraw()
+  local p = #()
+  mcpPair p "operation" op
+  mcpPair p "sourceChannel" srcCh
+  mcpPair p "targetChannel" dstCh
+  mcpPair p "applied" applied
+  mcpPair p "failures" failures
+  mcpPair p "message" (mcpMsg "msg.ok")
   mcpObj p
 )
 
@@ -1828,6 +1983,9 @@ fn mcpRegisterLights =
   mcpRegister "uvw_unwrap" mcpH_uvw_unwrap label:"Add Unwrap UVW"
   mcpRegister "uvw_quick_peel" mcpH_uvw_quick_peel label:"Quick Peel UVW"
   mcpRegister "uvw_get_channels" mcpH_uvw_get_channels undoable:false
+  mcpRegister "uvw_xform" mcpH_uvw_xform label:"UVW Xform"
+  mcpRegister "uvw_flatten_pack" mcpH_uvw_flatten_pack label:"UVW Flatten Pack"
+  mcpRegister "uvw_channel_ops" mcpH_uvw_channel_ops label:"UVW Channel Ops"
   ok
 )
 

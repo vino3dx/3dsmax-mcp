@@ -17,7 +17,7 @@
 global mcpH_bridge_status, mcpH_bridge_ping, mcpH_bridge_stop, mcpH_bridge_restart
 global mcpH_bridge_capabilities, mcpH_set_language, mcpH_get_language
 global mcpH_get_max_version, mcpH_get_paths, mcpH_get_system_info, mcpH_list_render_engines
-global mcpH_execute_maxscript, mcpH_execute_python
+global mcpH_execute_maxscript, mcpH_execute_python, mcpH_scene_checkpoint, mcpH_scene_restore_checkpoint
 global mcpH_undo_last, mcpH_redo_last, mcpH_begin_undo, mcpH_end_undo, mcpH_cancel_undo
 global mcpH_hold_scene, mcpH_fetch_scene, mcpH_release_scene
 global mcpH_set_units, mcpH_get_units, mcpH_set_time_config, mcpH_get_time_config
@@ -251,8 +251,15 @@ fn mcpWrapMaxscriptScope code =
 
 fn mcpH_execute_maxscript params =
 (
+    local filePath = mcpStr params "file" default:""
     local code = mcpStr params "code"
     if code == "" do code = mcpStr params "command"
+    if filePath != "" then
+    (
+        if not (doesFileExist filePath) do mcpFail "err.file_missing" a1:filePath
+        local ioFile = dotNetClass "System.IO.File"
+        code = ioFile.ReadAllText filePath (dotNetClass "System.Text.Encoding").UTF8
+    )
     if code == "" do mcpFail "err.missing_param" a1:"code"
     local useUndo = mcpBool params "asOneUndo" default:false
     local readOnly = mcpBool params "readOnly" default:false
@@ -325,7 +332,14 @@ fn mcpH_execute_maxscript params =
 
 fn mcpH_execute_python params =
 (
+    local filePath = mcpStr params "file" default:""
     local code = mcpStr params "code"
+    if filePath != "" then
+    (
+        if not (doesFileExist filePath) do mcpFail "err.file_missing" a1:filePath
+        local ioFile = dotNetClass "System.IO.File"
+        code = ioFile.ReadAllText filePath (dotNetClass "System.Text.Encoding").UTF8
+    )
     if code == "" do mcpFail "err.missing_param" a1:"code"
 
     local pyVersion = ""
@@ -1971,6 +1985,55 @@ fn mcpH_set_property_value params =
 )
 
 
+fn mcpH_scene_checkpoint params =
+(
+    local name = mcpStr params "name" default:"auto"
+    local safe = substituteString name " " "_"
+    safe = substituteString safe "/" "_"
+    safe = substituteString safe "\\" "_"
+    local dir = (try ( getDir #temp ) catch ( "C:/Temp" )) + "\\3dsmax-mcp\\checkpoints"
+    try ( makeDir dir all:true ) catch ( dir = "C:/Temp/3dsmax-mcp/checkpoints" )
+    local stamp = ""
+    try ( stamp = (dotNetClass "System.DateTime").Now.ToString "yyyyMMdd_HHmmss" )
+    catch ( stamp = (timestamp() as string) )
+    local ckptPath = dir + "\\" + safe + "_" + stamp + ".max"
+    local ok = false
+    try ( ok = saveMaxFile ckptPath useNewFile:false quiet:true )
+    catch ( mcpFail "err.bad_value" a1:(getCurrentException() as string) )
+    if not ok do mcpFail "err.bad_value" a1:("saveMaxFile failed: " + ckptPath)
+    local p = #()
+    mcpPair p "success" true
+    mcpPair p "name" safe
+    mcpPair p "path" ckptPath
+    mcpPair p "message" (mcpMsg "msg.ok")
+    mcpObj p
+)
+
+fn mcpH_scene_restore_checkpoint params =
+(
+    local target = mcpStr params "path" default:""
+    if target == "" do
+    (
+        local dir = (try ( getDir #temp ) catch ( "C:/Temp" )) + "\\3dsmax-mcp\\checkpoints"
+        local found = getFiles (dir + "\\*.max")
+        if found.count == 0 do mcpFail "err.file_missing" a1:dir
+        sort found
+        target = found[found.count]
+    )
+    if not (doesFileExist target) do mcpFail "err.file_missing" a1:target
+    local ok = false
+    try ( ok = loadMaxFile target useFileUnits:true quiet:true )
+    catch ( mcpFail "err.bad_value" a1:(getCurrentException() as string) )
+    if not ok do mcpFail "err.bad_value" a1:("loadMaxFile failed: " + target)
+    mcpRedraw()
+    local p = #()
+    mcpPair p "success" true
+    mcpPair p "path" target
+    mcpPair p "message" (mcpMsg "msg.ok")
+    mcpObj p
+)
+
+
 /*=================================================================== registry*/
 fn mcpRegisterScene =
 (
@@ -1981,6 +2044,8 @@ fn mcpRegisterScene =
     mcpRegister "scene_open" mcpH_scene_open label:"Open Scene"
     mcpRegister "scene_save" mcpH_scene_save undoable:false
     mcpRegister "scene_save_as" mcpH_scene_save_as undoable:false
+    mcpRegister "scene_checkpoint" mcpH_scene_checkpoint undoable:false
+    mcpRegister "scene_restore_checkpoint" mcpH_scene_restore_checkpoint undoable:false
     mcpRegister "scene_merge" mcpH_scene_merge label:"Merge Scene"
 
     mcpRegister "list_layers" mcpH_list_layers undoable:false
