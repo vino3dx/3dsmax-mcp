@@ -15,18 +15,24 @@
 
 ## 快速开始
 
-### 1. 一键安装（Windows）
+### 1. 一键安装（Windows，自动安装 MCP 服务端 + 3ds Max 桥接脚本 + AI 客户端配置）
 
-在仓库根目录运行：
-
-```bash
-python scripts/install.py --yes
-```
-
-或使用 PowerShell：
+**PowerShell 一键安装：**
 
 ```powershell
-.\scripts\install.ps1
+irm https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/main/scripts/install.ps1 | iex
+```
+
+**CMD 一键安装：**
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/main/scripts/install.ps1 | iex"
+```
+
+**离线压缩包（下载 Release 中的 `3dsmax-mcp-v*-full.zip` 解压）或本地源码安装：**
+
+```cmd
+scripts\install.bat
 ```
 
 安装完成后重启 3ds Max（Listener 会打印桥接就绪横幅，显示 `Commands : 373`），再重启你的 AI 客户端即可。

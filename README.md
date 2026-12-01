@@ -15,18 +15,25 @@ Let AI agents work directly with Autodesk 3ds Max (2020–2027+) — modeling, t
 
 ## Quick Start
 
-### 1. Install (Windows)
+### 1. One-Click Install (Windows — installs MCP server + 3ds Max bridge + client configs)
 
-From the repository root:
-
-```bash
-python scripts/install.py --yes
-```
-
-Or via PowerShell:
+**PowerShell:**
 
 ```powershell
-.\scripts\install.ps1
+irm https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/main/scripts/install.ps1 | iex
+```
+
+**CMD:**
+
+```cmd
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/vino3dx/3dsmax-mcp/main/scripts/install.ps1 | iex"
+```
+
+**From a downloaded Release zip (`3dsmax-mcp-v*-full.zip`) or cloned repo:**
+
+```bash
+scripts\install.bat
+# or: python scripts/install.py --yes
 ```
 
 Restart 3ds Max so the startup loader launches the bridge, then restart your MCP client.
